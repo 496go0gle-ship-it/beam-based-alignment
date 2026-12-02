@@ -13,7 +13,9 @@ Japanese version: [CHANGES_atf2-ext-orbit-analysis.ja.md](CHANGES_atf2-ext-orbit
 | `4e2350c` | BBA stopped on the corrector readback check on the machine: round to 1 mA, wait a little before judging |
 | `d5259a7` | Record settings and log; restore a session's settings |
 | `927be5f` | When the code commit cannot be read, record git's reason |
-| (this commit) | Stop the correction when the orbit metric is at or below a threshold |
+| `5551edc` | Stop the correction when the orbit metric is at or below a threshold |
+| `ba4d519` | Model response (design response matrix) in the corrector BBA |
+| (this commit) | Combined BBA: up to 1000 solver iterations, and ask before applying a step that did not converge |
 
 New file: `BBA_corrector_and_mover_GUI.py`. `BBA_GUI.py` and `BBA_QM_GUI.py` are unchanged.
 
@@ -110,7 +112,7 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
 ## Reason when the code commit cannot be read (`927be5f`)
 - On the machine, the record said "not a git checkout" for every repository, most likely because git refused (e.g. the checkout belongs to another user). The record now holds git's own reason, as "unknown: git says '...' (folder)". No git configuration is changed.
 
-## Stop at a threshold (this commit)
+## Stop at a threshold (`5551edc`)
 - **Why:** the correction stopped only on the iteration count, STOP or the transmission threshold. The simulation studies stopped at "Max |BPM| below 0.1 mm", but BBA kept going after the orbit was small enough and could then move things for nothing (and run away).
 - **Change:**
   - "Stop when orbit metric <= [mm]" in the Correction tab (0 = off, the default).
@@ -124,7 +126,7 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
 
 ---
 
-## Design response matrix (Model response, `BBA_GUI.py`, `BBA_helpers/ModelResponse.py`, this commit)
+## Design response matrix (Model response, `BBA_GUI.py`, `BBA_helpers/ModelResponse.py`, `ba4d519`)
 - **What it does:** the corrector BBA (`BBA_GUI.py`) has a **Model response** button in the Trajectory data row. Instead of measuring the response, it kicks the selected correctors +/- in the RF-Track copy that Preview in simulation uses (the simulation loaded with the connected machine's magnet settings).
 - **Saved and loaded:** the result is written in the SysID format (`DATA_<corrector>_p0000.pkl` / `_m0000.pkl`) to `~/CERN-Flight_Simulator-Data/<interface>_<time>_ModelResponse/orbit` and loaded as Trajectory data. When the dispersion weight is above 0, an `energy/` folder with the simulation's energy change is also written and loaded as DFS data (if it cannot be computed, a warning is shown and only the orbit data is used). `README_MODEL.txt` states that the data was computed, with the kick and dP/P. The matrix, the solver and the application of the correction are the same as for measured data.
 - **Units:** when connected to the machine, the copy converts the correctors with the magnet calibration (mag_ki), so the matrix is per A like the machine. The kick is the interface's `sysid_corrector_kick` (0.01 for ATF2).
@@ -136,3 +138,17 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
   - From a saved ATF2 Ext (machine) status the copy works in A: largest `ZH1X` response -158.5 mm/A (MSF1FF). The ratio to plain RF-Track (-12.38 mm/(gauss*m)) is 12.80, close to the ZH calibration of 12.88 gauss*m/A.
   - All three BBA windows open; the button shows only in the corrector BBA.
 - **Caution:** the 2026-11-19 measured response of `ZH1X` and `ZV1X` does not match the model (correlation 0.00 and 0.53). Compare with a measured response in the Response Matrix GUI before using it on the machine. Not run on the machine or from the START button.
+
+---
+
+## When the solver does not converge (`BBA_corrector_and_mover_GUI.py`, this commit)
+- **Why:** the 2026-11-20 machine BBA stopped at the 8th step with "The maximum number of iterations is exceeded.". `scipy.optimize.lsq_linear` (method 'trf'), which solves for the step, stops after 100 iterations by default, and it needs more when many actuators sit at their limits. Rebuilt offline from that day's matrix, orbits and settings, the 8th step stops at 100 and converges in 147 (steps 1-6 match the recorded settings).
+- **Change:**
+  - The combined BBA's `_solve_correction()` now solves with `LSQ_MAX_ITER = 1000`. `BBA_GUI.py`'s `_solve_correction()` is unchanged (same method; only the iteration limit and what happens at it differ).
+  - If the limit is still reached, during a correction a dialog asks whether to apply lsq_linear's last point (it is inside the limits). It shows max |orbit - objective| before and after, predicted with the response matrix, and how many actuators are at a limit. No (the default) stops without moving anything and records the reason in `run.reason`.
+  - Preview (prediction only) uses the last point without asking, and says so in the log.
+- **Check (2026-11-20 machine data, offline):**
+  - 8th step: with 1000 it converges without a question.
+  - With the limit set back to 100 the dialog appears (predicted 2.50 -> 1.48 mm, 14 at a limit); Yes uses the last point, No stops with "Stopped: the solver did not converge in 100 iterations; nothing was moved."; Preview does not ask.
+  - The 100th point and the converged point predict almost the same orbit, but their settings differ by up to 39% of a limit: combinations that do not move any BPM in R (there are more actuators than BPM readings) are not fixed by the solve.
+  - Not run on the machine or from the START button.

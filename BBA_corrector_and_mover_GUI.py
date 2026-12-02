@@ -32,6 +32,7 @@ from datetime import datetime
 from traceback import print_exception
 
 import numpy as np
+from scipy.optimize import lsq_linear
 
 try:
     from PyQt6.QtCore import Qt
@@ -70,6 +71,18 @@ CORRECTOR_TOLERANCE_A = 1e-3
 CORRECTOR_SETTLE_S = 10.0
 # How the orbit is judged in the plot, the log and the predicted step (the solver itself is unchanged).
 ORBIT_METRICS = (("max", "Max |BPM|"), ("rms", "RMS"), ("norm", "Norm (as BBA_GUI)"))
+# lsq_linear's own limit for method 'trf' is 100 iterations. With many actuators at their limits it needs more:
+# on 2026-11-20 the 8th step stopped at 100 and converges in 147 (machine data rebuilt offline).
+LSQ_MAX_ITER = 1000
+
+
+class SolverNotConverged(RuntimeError):
+    """lsq_linear stopped at LSQ_MAX_ITER. `x` is its last point, which is inside the bounds."""
+
+    def __init__(self, message, x, nit):
+        super().__init__(message)
+        self.x = np.asarray(x, dtype=float)
+        self.nit = int(nit)
 
 
 def clean(value, digits=9):
@@ -556,7 +569,46 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
         return {"w1": w1, "w2": w2, "w3": self._specific_bpm_weight(), "spec_bpm": self.specific_bpm_combo.currentText().strip(),
                 "rcond": rcond, "iters": iters, "gain": gain, "beta": beta, "transmission": transmission}
 
-    def _compute_targets(self, model, objective, O0x, O0y, B0x, B0y, current):
+    def _solve_correction(self, A_weighted, B_weighted, corrector_weights, gain, beta, rcond, lower_bounds, upper_bounds):
+        """BBA_GUI._solve_correction with LSQ_MAX_ITER iterations. When lsq_linear stops at that limit,
+        SolverNotConverged carries its last point instead of a plain error, so the caller can offer it."""
+        A_solver = A_weighted.copy()
+        b_solver = -gain * B_weighted.ravel()
+        if beta > 0:
+            L = np.diag(np.sqrt(corrector_weights * beta))
+            A_solver = np.vstack((A_solver, L))
+            b_solver = np.concatenate((b_solver, np.zeros(len(corrector_weights))))
+        else:
+            U, s, Vt = np.linalg.svd(A_solver, full_matrices=False)
+            keep = s > rcond * s.max()
+            if not keep.any():
+                raise RuntimeError("No response matrix directions remain after applying rcond.")
+            A_solver = np.vstack((np.diag(s[keep]) @ Vt[keep, :], s.max() * Vt[~keep, :]))
+            b_solver = np.concatenate((U[:, keep].T @ b_solver, np.zeros(int((~keep).sum()))))
+        result = lsq_linear(A_solver, b_solver, (lower_bounds, upper_bounds), max_iter=LSQ_MAX_ITER)
+        if result.status == 0:
+            raise SolverNotConverged(f"lsq_linear did not converge in {result.nit} iterations ({result.message})",
+                                     result.x, result.nit)
+        if not result.success:
+            raise RuntimeError(result.message)
+        return result.x
+
+    def _confirm_unconverged_step(self, exc, before, after, n_at_limit):
+        """Ask whether to apply the last point of a solver that did not converge. True = apply."""
+        unit = getattr(self, "bpm_unit", "mm")
+        answer = QMessageBox.question(
+            self, "Solver did not converge",
+            f"The solver (lsq_linear) did not converge in {exc.nit} iterations.\n\n"
+            f"Its last point is inside the limits but may not be the best step.\n"
+            f"Predicted with the response matrix: max |orbit - objective| {before:.3g} -> {after:.3g} {unit}; "
+            f"{n_at_limit} actuator(s) at a limit.\n\n"
+            "Apply this step? No stops the correction and moves nothing.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _compute_targets(self, model, objective, O0x, O0y, B0x, B0y, current, confirm=True):
+        """Targets for one step. When the solver does not converge, its last point is used: during a correction
+        only if the operator agrees (confirm=True), in a preview (confirm=False) with a note in the log."""
         Rx, Ry, bpms = model["Rx"], model["Ry"], model["bpms"]
         w1, w2, w3, spec_bpm = objective["w1"], objective["w2"], objective["w3"], objective["spec_bpm"]
         blocks_A, blocks_B = [], []
@@ -580,8 +632,20 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
         limits, scale = model["limits"], model["scale"]
         lower = (-limits - current) / scale
         upper = (limits - current) / scale
-        step = self._solve_correction(A * scale, B.reshape(-1, 1), model["weights"], objective["gain"], objective["beta"],
-                                      objective["rcond"], lower, upper) * scale
+        try:
+            z = self._solve_correction(A * scale, B.reshape(-1, 1), model["weights"], objective["gain"], objective["beta"],
+                                       objective["rcond"], lower, upper)
+        except SolverNotConverged as exc:
+            z = exc.x
+            before = float(np.max(np.abs(B))) if B.size else float("nan")
+            after = float(np.max(np.abs(B + (A * scale) @ z))) if B.size else float("nan")
+            n_at_limit = int(np.sum(np.isclose(z, lower, rtol=0, atol=1e-6) | np.isclose(z, upper, rtol=0, atol=1e-6)))
+            self.log(f"{exc}. Its last point predicts max |orbit - objective| {before:.4g} -> {after:.4g}; "
+                     f"{n_at_limit} actuator(s) at a limit.")
+            if confirm and not self._confirm_unconverged_step(exc, before, after, n_at_limit):
+                raise RuntimeError(f"Stopped: the solver did not converge in {exc.nit} iterations; nothing was moved.") from exc
+            self.log("The last point of the solver is used" + (" (accepted by the operator)." if confirm else " for this prediction."))
+        step = z * scale
         targets = np.clip(current + step, -limits, limits)
         in_amps = np.array([kind == "corr" and unit == "A" for (kind, *_), unit in zip(model["columns"], model["units"])])
         if in_amps.any():  # what the supply can actually be set to (see CORRECTOR_STEP_A)
@@ -601,7 +665,7 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
         O0x = np.asarray(orbit["x"], dtype=float).reshape(-1)
         O0y = np.asarray(orbit["y"], dtype=float).reshape(-1)
         current, _corr_now, _mover_now = self._actuator_settings(model["columns"])
-        targets, _B = self._compute_targets(model, objective, O0x, O0y, O0x, O0y, current)
+        targets, _B = self._compute_targets(model, objective, O0x, O0y, O0x, O0y, current, confirm=False)
         step = targets - current
         Px = O0x + model["Rx"] @ step
         Py = O0y + model["Ry"] @ step
