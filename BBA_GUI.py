@@ -7,14 +7,14 @@ from scipy.optimize import lsq_linear
 try:
     from PyQt6 import uic
     from PyQt6.QtCore import Qt, QProcess, QProcessEnvironment, QTimer, QEvent
-    from PyQt6.QtWidgets import (QApplication, QMainWindow, QListWidgetItem, QMessageBox, QVBoxLayout, QDialog, QStyledItemDelegate, QWidget, QInputDialog, QFileDialog, QPushButton)
+    from PyQt6.QtWidgets import (QApplication, QMainWindow, QListWidgetItem, QMessageBox, QVBoxLayout, QDialog, QStyledItemDelegate, QWidget, QInputDialog, QFileDialog, QPushButton, QScrollArea, QFrame)
     from PyQt6.QtGui import QPainter, QPixmap
 
     pyqt_version = 6
 except ImportError:
     from PyQt5 import uic
     from PyQt5.QtCore import Qt, QProcess, QProcessEnvironment, QTimer, QEvent
-    from PyQt5.QtWidgets import (QApplication, QMainWindow, QListWidgetItem, QMessageBox, QVBoxLayout, QDialog, QStyledItemDelegate, QWidget, QInputDialog, QFileDialog, QPushButton)
+    from PyQt5.QtWidgets import (QApplication, QMainWindow, QListWidgetItem, QMessageBox, QVBoxLayout, QDialog, QStyledItemDelegate, QWidget, QInputDialog, QFileDialog, QPushButton, QScrollArea, QFrame)
     from PyQt5.QtGui import QPainter, QPixmap
 
     pyqt_version = 5
@@ -94,6 +94,7 @@ class MainWindow(QMainWindow, SaveOrLoad, ResponseMatrix_DFS_WFS):
         self._cancel = False
         ui_path = os.path.join(os.path.dirname(beam_based_alignment.__file__), "UI files/BBA_GUI.ui")
         uic.loadUi(ui_path, self)
+        self._make_correction_options_scrollable()
         self.history_content.setVisible(False)
         self.history_toggle_button.toggled.connect(self.history_content.setVisible)
         self.history_toggle_button.toggled.connect(lambda expanded: self.history_toggle_button.setArrowType(
@@ -339,6 +340,51 @@ class MainWindow(QMainWindow, SaveOrLoad, ResponseMatrix_DFS_WFS):
     def _set_interface_nsamples(self, value):
         self.interface.nsamples = max(1, int(value))
         self.nsamples_input.setStyleSheet("")
+
+    # --- small screens (2026-12-10) ------------------------------------------------------------
+    def _make_correction_options_scrollable(self):
+        """On a small screen (MacBook 1470 x 867 available) the options of the Correction tab needed 866 px and the
+        window 913 px with a size of 1512 x 928 from the .ui: the bottom was off the screen. The options now scroll
+        (as in the SysID window), so the tab needs only the height of the plots."""
+        panel = getattr(self, "correction_right_panel", None)
+        page = getattr(self, "tab_correction", None)
+        layout = page.layout() if page is not None else None
+        if panel is None or layout is None or layout.indexOf(panel) < 0:
+            return
+        index = layout.indexOf(panel)
+        stretch = layout.stretch(index)
+        layout.removeWidget(panel)
+        scroll = QScrollArea(page)
+        scroll.setObjectName("correction_right_scroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(getattr(QFrame, "Shape", QFrame).NoFrame)
+        scroll.setWidget(panel)
+        bar = scroll.verticalScrollBar().sizeHint().width()
+        scroll.setMinimumWidth(panel.minimumWidth() + bar)
+        if panel.maximumWidth() < 16777215:
+            scroll.setMaximumWidth(panel.maximumWidth() + bar)
+        scroll.setMinimumHeight(150)
+        layout.insertWidget(index, scroll, stretch)
+        self.correction_right_scroll = scroll
+
+    def _fit_to_screen(self):
+        """Make the window no larger than the screen it opens on (the .ui asks for 1512 x 928)."""
+        screen = self.screen() if hasattr(self, "screen") and self.screen() is not None else QApplication.primaryScreen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        frame = max(self.frameGeometry().height() - self.geometry().height(), 30)  # title bar
+        width = min(self.width(), area.width())
+        height = min(self.height(), area.height() - frame)
+        if (width, height) != (self.width(), self.height()):
+            self.resize(max(width, self.minimumSizeHint().width()), max(height, self.minimumSizeHint().height()))
+            self.move(area.left() + max(0, (area.width() - self.width()) // 2), area.top())
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not getattr(self, "_fitted_to_screen", False):
+            self._fitted_to_screen = True
+            self._fit_to_screen()
 
     def _load_logo(self):
         self.logo_label.setText("")

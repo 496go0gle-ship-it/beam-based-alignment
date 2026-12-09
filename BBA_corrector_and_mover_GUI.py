@@ -218,7 +218,16 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
             "and load <SysID folder>_jitter_subtracted as Trajectory data. The raw readings stay in the files. "
             "The choice is written to the run record (response_readings). 'Subtract jitter' is a different "
             "option: it acts on the orbit read during the correction.")
-        self.triangular_checkbox_layout.addWidget(self.response_js_checkbox)
+        # its own row under "Force triangular matrix" (2026-12-10: next to it the text was cut on a 1470 px screen)
+        parent = getattr(self, "verticalLayout_3", None)
+        index = parent.indexOf(self.triangular_checkbox_layout) if parent is not None else -1
+        if index >= 0:
+            row = QHBoxLayout()
+            row.addWidget(self.response_js_checkbox)
+            row.addStretch(1)
+            parent.insertLayout(index + 1, row)
+        else:
+            self.triangular_checkbox_layout.addWidget(self.response_js_checkbox)
         # The trajectory-hold reference is the orbit at START of each run, so this button has no effect here.
         self.pushButton_reset_ref_orbit.setVisible(False)
         self._refresh_metric_plots_for_mode()

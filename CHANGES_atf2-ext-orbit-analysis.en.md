@@ -187,3 +187,12 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
   - Without aligning, the cos of the y mover columns fell from 0.99 to 0.93; aligned, the mover columns do not change with the polarity.
 - **Not for the machine yet:** the signs agree, but the scale differs (correctors 0.57-0.72, movers x 0.7). Solving with the model R gives steps smaller than needed.
 - How to: `corrector-mover-bba-notes/bba-sim-howto.md`, appendices C and E.
+
+## Window too tall for a small screen (2026-12-10, this commit)
+
+- **Problem:** on a MacBook screen (1470 x 867 available) the bottom of the BBA window was off the screen: the options of the Correction tab needed 866 px, the window at least 913 px, and the .ui asks for 1512 x 928.
+- **Change (`BBA_GUI.py`, so all three BBA windows):**
+  - The options on the right of the Correction tab scroll (as in the SysID window).
+  - When the window is first shown it is made no larger than its screen.
+  - The combined BBA's "R from jitter-subtracted readings" is on its own row under "Force triangular matrix" (next to it the text was cut).
+- **Verification:** the minimum window is 1036 x 782 (corrector BBA, QM BBA, combined BBA). The three tabs drawn at 1470 x 837 show START, STOP and the options. The simulated correction (`sim_bba_gui_launcher.py --selftest --misalign`) goes down as before.
