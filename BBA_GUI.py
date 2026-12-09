@@ -28,7 +28,7 @@ from response_matrix.ResponseMatrix_DFS_WFS import ResponseMatrix_DFS_WFS, Adapt
 import matplotlib.pyplot as plt
 from beam_based_alignment.BBA_helpers.BPM_weights import BPM_weights
 from beam_based_alignment.BBA_helpers.MeasureDispersionWakefields import MeasureDispersionWakefields
-from beam_based_alignment.BBA_helpers.ModelResponse import model_response_folder, write_model_response, write_readme
+from beam_based_alignment.BBA_helpers.ModelResponse import align_model, model_response_folder, write_model_response, write_readme
 from machine_interfaces.Backend.ActuatorMode import ActuatorMode
 from traceback import print_exception
 from machine_interfaces.Interfaces.interface_setup import INTERFACE_SETUP, get_intensity_labels
@@ -775,6 +775,9 @@ class MainWindow(QMainWindow, SaveOrLoad, ResponseMatrix_DFS_WFS):
             self.log("Model response: building the RF-Track copy of the machine...")
             QApplication.processEvents()
             twin = self._simulated_twin()
+            if "machine_offsets" not in inspect.signature(type(twin)).parameters and align_model(twin):
+                # 2026-12-10: the twin's random 0.1 mm scatter is not the machine's (make_model_response.py does the same)
+                self.log("Model response: elements of the model put on the design line")
             twin_units = "A" if getattr(twin, "corrector_gauss_m_per_A", None) else corrs_unit
             self.log(f"Model response: kicking {len(corrs)} correctors by +/-{kick:g} {twin_units} in {type(twin).__name__}")
             QApplication.processEvents()

@@ -167,5 +167,23 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
 - **Checks:**
   - Simulation (162112, model noise): R from the jitter-subtracted readings has a column error against the noise-free R of 6.6% (median) instead of 10.7%. After 10 BBA iterations in the window, starting from the orbit the SysID was taken on, the true orbit rms in y went from 14-15 to 9 um (three runs); in x, and from the misaligned start, the difference is inside the run-to-run spread (10-22 um). The record's `response_readings` followed the option.
   - Simulation: the model folder made from the 162112 snapshot matches the measured R (scale 0.99, cos 1.00).
-  - **Machine data of 11/20 (`ATF2_Ext_20261120_110726_KickerQM_Orbit`): the model R has the opposite sign of the measured R in the corrector columns (20 of 21; median scale about -0.65). 11/19: 19 of 20 (ZH7X does not match in shape).** The mover columns agree in sign; measured/model is about 0.7 in x and 1.0 in y. Used as it is on the machine correctors, the model R would push the orbit the wrong way: not for the machine until the corrector sign convention (RF-Track vs the machine's current direction) is settled. The "Model response" button (ba4d519) uses the same conversion and has the same issue.
+  - **Machine data of 11/20 (`ATF2_Ext_20261120_110726_KickerQM_Orbit`): the model R has the opposite sign of the measured R in the corrector columns (20 of 21; median scale about -0.65). 11/19: 19 of 20 (ZH7X does not match in shape).** The mover columns agree in sign; measured/model is about 0.7 in x and 1.0 in y. Used as it is on the machine correctors, the model R would push the orbit the wrong way: not for the machine until the corrector sign convention (RF-Track vs the machine's current direction) is settled. The "Model response" button (ba4d519) uses the same conversion and has the same issue. (12/10: the cause was the model's conversion; see "Sign of the model R, and the scatter of the model" below.)
   - Not run on the machine, nor from the window's buttons.
+
+## Sign of the model R, and the scatter of the model (2026-12-10, this commit)
+
+- **Corrector sign:** the opposite sign of the model R in the corrector columns (found 12/9) came from the model (`InterfaceATF2_Ext_RFTrack` in machine-interfaces): RF-Track's corrector strength is a field, so electrons are kicked the other way. machine-interfaces now gives the model's correctors the machine polarity (-1 for ZH and ZV, `CORRECTOR_POLARITY`). No code of this repository changed for it.
+- **Scatter of the model:** the model offsets its quadrupoles and BPMs by a random 0.1 mm when it is built (seed 5489), which gives an orbit of tens of mm in the FF and made the y columns depend on that orbit. `BBA_helpers/ModelResponse.align_model()` is new; `make_model_response.py` and the "Model response" button put every element on the design line before building R (the button does not when the model can load the machine's offsets, `machine_offsets`).
+- **Verification (measured / model, median per group):**
+
+| columns | 11/20: scale, cos | 11/19: scale, cos |
+|---|---|---|
+| ZH (x) | 0.57, 0.84 | 0.59, 0.80 |
+| ZV (y) | 0.72, 0.99 | 0.68, 0.99 |
+| movers x | 0.70, 0.99 | 0.67, 0.98 |
+| movers y | 1.02, 0.99 | 0.99, 0.99 |
+
+  - Columns of the opposite sign: 1 of 55 on 11/20 (ZV9X), 1 of 54 on 11/19 (ZH7X), both of another shape.
+  - Without aligning, the cos of the y mover columns fell from 0.99 to 0.93; aligned, the mover columns do not change with the polarity.
+- **Not for the machine yet:** the signs agree, but the scale differs (correctors 0.57-0.72, movers x 0.7). Solving with the model R gives steps smaller than needed.
+- How to: `corrector-mover-bba-notes/bba-sim-howto.md`, appendices C and E.

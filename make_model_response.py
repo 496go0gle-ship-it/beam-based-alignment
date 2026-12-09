@@ -2,7 +2,8 @@
 
 Nothing is sent to the machine. What it does:
   1. builds the RF-Track model of the machine (for ATF2 Ext: InterfaceATF2_Ext_RFTrack, whose lattice is read from the
-     MAD-X twiss file Ext_ATF2/atf2_full_twiss.tfs), noise-free: one shot per state, no jitter, no BPM resolution
+     MAD-X twiss file Ext_ATF2/atf2_full_twiss.tfs), noise-free: one shot per state, no jitter, no BPM resolution,
+     every element on the design line (the 0.1 mm random scatter of the model is taken away, 2026-12-10)
   2. loads a machine snapshot (machine_status.pkl of a SysID or BBA folder): the quadrupole currents become strengths
      and, when the snapshot is from the machine, the correctors are read and set in A with the magnet calibration
   3. switches the sextupoles off (as SysID and BBA), kicks every corrector by +/- --kick (unit of the snapshot:
@@ -33,8 +34,8 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from beam_based_alignment.BBA_helpers.ModelResponse import (model_response_folder, write_model_response,  # noqa: E402
-                                                             write_readme)
+from beam_based_alignment.BBA_helpers.ModelResponse import (align_model, model_response_folder,  # noqa: E402
+                                                             write_model_response, write_readme)
 from machine_interfaces.Backend.State import State  # noqa: E402
 
 
@@ -55,6 +56,7 @@ def twin_for(state):
     options = {"nsamples": 1, "jitter": 0.0, "bpm_resolution": 0.0}
     with contextlib.redirect_stdout(io.StringIO()):
         twin = cls(**{key: value for key, value in options.items() if key in inspect.signature(cls).parameters})
+        align_model(twin)
         if hasattr(twin, "load_machine_state"):
             twin.load_machine_state(state)
         else:
@@ -117,7 +119,7 @@ def main():
                  mover_step_um=args.mover_step,
                  extra=[f"Machine snapshot: {os.path.abspath(state_file)}",
                         f"Actuators from: {os.path.abspath(actuators_file)}",
-                        "Noise-free: one shot per state, no jitter, no BPM resolution; sextupoles off",
+                        "Noise-free: one shot per state, no jitter, no BPM resolution; sextupoles off; elements aligned",
                         "Made by: beam-based-alignment/make_model_response.py"], noise="noise-free")
     print(f"Written: {orbit}  ({len(written)} actuators)")
     print("Load it as Trajectory data in the correctors + movers BBA. Compare it with a measured folder first: "

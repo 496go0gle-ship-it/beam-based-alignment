@@ -19,6 +19,25 @@ from datetime import datetime
 import numpy as np
 
 
+def align_model(twin):
+    """Put every element of an RF-Track twin on the design line (2026-12-10). Returns True if it did.
+
+    The ATF2 Ext model scatters its quadrupoles and BPMs by 0.1 mm (random, seed 5489) when it is built, which gives
+    an orbit of tens of mm in the FF and makes the response depend on that made-up orbit. The scatter is not the
+    machine's, so the design response is taken on the aligned lattice (as the SysID simulation does,
+    system-identification/tests/sim_bounded_sysid.py make_interface). Movers set to 0 as well."""
+    lattice = getattr(twin, "lattice", None)
+    if lattice is None or not hasattr(lattice, "align_elements"):
+        return False
+    lattice.align_elements()
+    for table in ("qmag_xdes", "qmag_ydes", "qmag_rolldes"):
+        values = getattr(twin, table, None)
+        if isinstance(values, dict):
+            for name in values:
+                values[name] = 0.0
+    return True
+
+
 def _single_value(values):
     return float(np.ravel(np.asarray(values, dtype=float))[0])
 

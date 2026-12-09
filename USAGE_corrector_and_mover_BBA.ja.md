@@ -80,7 +80,8 @@ Quadrupole mover QM15FF x '+' excitation: x +0.0 -> +100.0 um (step +100.0 um)
 
 - `../venv/bin/python make_model_response.py --like <SysID のフォルダ>` で、そのフォルダの `machine_status.pkl`・`actuators.txt`・`bpms.txt` から、RF-Track のモデル（twiss `Ext_ATF2/atf2_full_twiss.tfs`）の R を SysID と同じ形のフォルダに作ります。`<出力>/orbit` を Trajectory data に選べば、測った R と同じように使えます。
 - 使う前に `../venv/bin/python compare_response_folders.py <測ったフォルダ> <出力>/orbit` で比べます。
-- **11/20 の実機データでは、補正電磁石の列の符号が、測った R と逆でした（21 台中 20 台）。** ムーバーの列は符号が合い、x は測った R が約 0.7 倍、y は約 1.0 倍でした。符号を確かめるまで、実機の補正にモデルの R を使わないでください。
+- 12/9 には、11/20 の実機データで補正電磁石の列の符号が測った R と逆でした（21 台中 20 台）。**12/10 に、模型（machine-interfaces）の補正電磁石の極性を実機に合わせ、模型の乱数のずれ（0.1 mm）を消して R を作るように直しました。** 今は向きが合います（11/20 は 55 列中 54 列）。
+- **大きさはまだ合いません。** 測った R はモデルの R の、補正電磁石で x 約 0.57 倍・y 約 0.72 倍、ムーバー x で約 0.7 倍（y は 1.0 倍）です。実機の補正に使う前に `compare_response_folders.py <SysID のフォルダ> <出力>/orbit` で比べてください。手順は `corrector-mover-bba-notes/bba-sim-howto.md` の付録 E。
 
 ### 確認画面のタブ
 
