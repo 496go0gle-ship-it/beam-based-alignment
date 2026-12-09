@@ -152,3 +152,20 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
   - With the limit set back to 100 the dialog appears (predicted 2.50 -> 1.48 mm, 14 at a limit); Yes uses the last point, No stops with "Stopped: the solver did not converge in 100 iterations; nothing was moved."; Preview does not ask.
   - The 100th point and the converged point predict almost the same orbit, but their settings differ by up to 39% of a limit: combinations that do not move any BPM in R (there are more actuators than BPM readings) are not fixed by the solve.
   - Not run on the machine or from the START button.
+
+## R from jitter-subtracted readings; model response folder (2026-12-09, this commit)
+- **Why:**
+  - Experimenter's check list: "let BBA choose whether to use the jitter-subtracted readings, and record which".
+  - Until now R was built from the raw readings ("bpms") even from a `_jitter_subtracted` folder. "Subtract jitter" acts on the orbit read during the correction, not on R.
+  - Experimenter's proposal (12/2): try correcting with the design (model) R. The existing "Model response" button covers correctors only and is hidden in the combined BBA.
+- **Changes:**
+  - Combined BBA: new option "R from jitter-subtracted readings" (off by default, right of Force triangular). When ticked, R is built from `bpms_jitter_subtracted` of every pkl of the trajectory folder (made by `system-identification/jitter_subtract_sysid.py`). A file without them stops the build with the reason and the command.
+  - The record `combined_bba_settings.json` gains `response_readings` (`raw` or `jitter_subtracted`) in settings; it is read back when restoring a run.
+  - `BBA_helpers/ModelResponse.py`: quadrupole movers too, moved +/- in x and then y and saved with the SysID names (`DATA_<quad>_<x|y>_<p|m>0000.pkl`), plus `quadrupole_movers.txt` and `actuators.txt`. The corrector-only "Model response" button is unchanged.
+  - New `make_model_response.py`: loads a machine snapshot (`machine_status.pkl` of a SysID folder) into the RF-Track model (lattice from the MAD-X twiss `Ext_ATF2/atf2_full_twiss.tfs`), moves the correctors (in A for a machine snapshot) and movers (um) +/-, and writes a folder the combined BBA loads as Trajectory data. Noise-free, sextupoles off, nothing sent to the machine.
+  - New `compare_response_folders.py`: compares the R of two folders column by column with the code BBA uses (scale, cos of the shape, error).
+- **Checks:**
+  - Simulation (162112, model noise): R from the jitter-subtracted readings has a column error against the noise-free R of 6.6% (median) instead of 10.7%. After 10 BBA iterations in the window, starting from the orbit the SysID was taken on, the true orbit rms in y went from 14-15 to 9 um (three runs); in x, and from the misaligned start, the difference is inside the run-to-run spread (10-22 um). The record's `response_readings` followed the option.
+  - Simulation: the model folder made from the 162112 snapshot matches the measured R (scale 0.99, cos 1.00).
+  - **Machine data of 11/20 (`ATF2_Ext_20261120_110726_KickerQM_Orbit`): the model R has the opposite sign of the measured R in the corrector columns (20 of 21; median scale about -0.65). 11/19: 19 of 20 (ZH7X does not match in shape).** The mover columns agree in sign; measured/model is about 0.7 in x and 1.0 in y. Used as it is on the machine correctors, the model R would push the orbit the wrong way: not for the machine until the corrector sign convention (RF-Track vs the machine's current direction) is settled. The "Model response" button (ba4d519) uses the same conversion and has the same issue.
+  - Not run on the machine, nor from the window's buttons.

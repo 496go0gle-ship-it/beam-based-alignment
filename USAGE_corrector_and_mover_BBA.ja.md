@@ -74,6 +74,13 @@ Quadrupole mover QM15FF x '+' excitation: x +0.0 -> +100.0 um (step +100.0 um)
 3. **Load**（補正器の一覧の Load）で組み合わせファイルを読み込むか、一覧から選びます。SysID と同じファイル・同じ規則で読めます。何も選ばないと、一覧の全部が対象になります（データのないものは自動で外れます）。
 4. **Corrector max strength (H/V)** と **Mover max range [µm] (X/Y)** を確認します。応答行列の各列はこの最大値で割ってから解くので、ここの値で補正電磁石とムーバーの使われ方の比重が決まります。
 5. **Check response matrix**（元の「Compute response matrix」ボタン）を押すと確認画面が開きます。
+6. （2026-12-09）R を揺れを差し引いた読みから作るときは、先に Mac か実機の PC で `../venv/bin/python ../system-identification/jitter_subtract_sysid.py <SysID のフォルダ>` を走らせます。できた `<SysID のフォルダ>_jitter_subtracted` を Trajectory data に選び、**R from jitter-subtracted readings** をオンにします。記録の `response_readings` に、どちらで作ったかが残ります。「Subtract jitter」は補正中の軌道の読みに掛ける別のオプションです。
+
+### モデルの R のフォルダ（2026-12-09）
+
+- `../venv/bin/python make_model_response.py --like <SysID のフォルダ>` で、そのフォルダの `machine_status.pkl`・`actuators.txt`・`bpms.txt` から、RF-Track のモデル（twiss `Ext_ATF2/atf2_full_twiss.tfs`）の R を SysID と同じ形のフォルダに作ります。`<出力>/orbit` を Trajectory data に選べば、測った R と同じように使えます。
+- 使う前に `../venv/bin/python compare_response_folders.py <測ったフォルダ> <出力>/orbit` で比べます。
+- **11/20 の実機データでは、補正電磁石の列の符号が、測った R と逆でした（21 台中 20 台）。** ムーバーの列は符号が合い、x は測った R が約 0.7 倍、y は約 1.0 倍でした。符号を確かめるまで、実機の補正にモデルの R を使わないでください。
 
 ### 確認画面のタブ
 

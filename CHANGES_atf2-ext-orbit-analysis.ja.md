@@ -152,3 +152,20 @@ response-matrix の三角化（`_compute_qm_response_matrix`）を直すまで�
   - 上限を 100 回に戻すと、画面で聞かれ（予測 2.50 → 1.48 mm、上限にいるもの 14）、Yes で最後の点が使われ、No で「Stopped: the solver did not converge in 100 iterations; nothing was moved.」で止まりました。Preview では聞かれませんでした。
   - 100 回目の点と収束した点は、予測の軌道はほぼ同じですが、設定値は最大で上限の 39% 違います。R で軌道に効かない組み合わせ（BPM の数より操作量が多い分）が、解で決まらないためです。
   - 実機と START ボタンからの実行は確認していません。
+
+## R を揺れを差し引いた読みから作る・モデルの R のフォルダを作る（2026-12-09、このコミット）
+- **理由：**
+  - 実験者のチェック項目「BBA で、揺れを差し引いた読みを使うかを選べるようにし、どちらを使ったかを記録する」。
+  - 今までは、`_jitter_subtracted` のフォルダを読ませても、R は生の読み（`bpms`）から作っていました。「Subtract jitter」は補正中の軌道の読みに掛けるもので、R には掛けません。
+  - 実験者の案（12/2）「設計の R（モデルの R）で補正できるかを試す」。今の「Model response」ボタンは補正電磁石だけで、統合版では隠れています。
+- **変更：**
+  - 統合版 BBA に「R from jitter-subtracted readings」を足しました（既定はオフ。Force triangular の右）。オンにすると、Trajectory data の各 pkl の `bpms_jitter_subtracted` から R を作ります。作り方は `system-identification/jitter_subtract_sysid.py`（下）。その読みが無いファイルがあれば、理由とコマンドを出して止まります。
+  - 記録 `combined_bba_settings.json` の settings に `response_readings`（`raw` か `jitter_subtracted`）を足しました。前と同じ設定で補正するときは、チェックも読み戻します。
+  - `BBA_helpers/ModelResponse.py`：ムーバーも ± に動かして、SysID と同じ名前（`DATA_<四極>_<x|y>_<p|m>0000.pkl`）で書けるようにしました。`quadrupole_movers.txt` と `actuators.txt` も書きます。補正電磁石だけの「Model response」ボタンの動きは変わりません。
+  - 新しいファイル `make_model_response.py`：機械のスナップショット（SysID のフォルダの `machine_status.pkl`）を RF-Track のモデル（格子は MAD-X の twiss `Ext_ATF2/atf2_full_twiss.tfs`）に読み込みます。そのうえで、補正電磁石（機械のスナップショットなら A）とムーバー（µm）を ± に振り、統合版 BBA が Trajectory data として読めるフォルダを作ります。雑音なし、六極はオフ。機械には何も送りません。
+  - 新しいファイル `compare_response_folders.py`：2 つのフォルダの R を、BBA と同じコードで列ごとに比べます（大きさの比、形の cos、誤差）。
+- **確認：**
+  - シミュレーション（162112、模型の雑音）：揺れを差し引いた読みの R は、雑音の無い R との列の誤差が中央値 10.7% → 6.6% になりました。BBA の窓で 10 回補正した後の真の軌道の rms は、SysID を撮ったときの軌道から始めると、y で 14〜15 → 9 µm に下がりました（3 回）。x と、ムーバーをずらした状態から始めたときは、回ごとのばらつき（10〜22 µm）の中で、差は見えませんでした。記録の `response_readings` は、オン・オフのとおりに残りました。
+  - シミュレーション：162112 のスナップショットから作ったモデルのフォルダは、測った R と大きさの比 0.99、cos 1.00 で一致しました。
+  - **実機の 11/20（`ATF2_Ext_20261120_110726_KickerQM_Orbit`）：モデルの R は、補正電磁石の列の符号が、測った R と逆でした（21 台中 20 台。大きさの比の中央値は約 −0.65）。11/19 も 20 台中 19 台が逆（ZH7X は形が合わない）。** ムーバーの列は符号が合い、x は測った R が約 0.7 倍、y は約 1.0 倍でした。モデルの R をそのまま実機の補正電磁石に使うと、軌道を逆に動かします。補正電磁石の符号（RF-Track と機械の電流の向きの取り決め）を確かめるまで、実機では使いません。「Model response」ボタン（ba4d519）も同じ換算なので、同じです。
+  - 実機と、窓のボタンからの実行は確認していません。

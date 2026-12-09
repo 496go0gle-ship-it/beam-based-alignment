@@ -36,12 +36,12 @@ from scipy.optimize import lsq_linear
 
 try:
     from PyQt6.QtCore import Qt
-    from PyQt6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel,
-                                 QMessageBox, QWidget)
+    from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout,
+                                 QLabel, QMessageBox, QWidget)
 except ImportError:
     from PyQt5.QtCore import Qt
-    from PyQt5.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel,
-                                 QMessageBox, QWidget)
+    from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout,
+                                 QLabel, QMessageBox, QWidget)
 
 from BBA_GUI import BpmWeightsDelegate
 from BBA_QM_GUI import MainWindow as QMBBAWindow
@@ -207,6 +207,18 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
                                             "is divided by it before solving, so it also sets how much correctors are used "
                                             "compared with the movers. 0 = no limit and no scaling.")):
             button.setToolTip(text)
+        # Which readings of the trajectory folder build R (2026-12-09). "Subtract jitter" acts on the orbit read
+        # during the correction; this one acts on the SysID snapshots the response matrix is built from.
+        self.response_js_checkbox = QCheckBox("R from jitter-subtracted readings", self)
+        self.response_js_checkbox.setChecked(False)
+        self.response_js_checkbox.setToolTip(
+            "Build the response matrix from the jitter-subtracted readings of the trajectory folder "
+            "('bpms_jitter_subtracted') instead of the raw readings. Make them first with\n"
+            "  system-identification/jitter_subtract_sysid.py <SysID folder>\n"
+            "and load <SysID folder>_jitter_subtracted as Trajectory data. The raw readings stay in the files. "
+            "The choice is written to the run record (response_readings). 'Subtract jitter' is a different "
+            "option: it acts on the orbit read during the correction.")
+        self.triangular_checkbox_layout.addWidget(self.response_js_checkbox)
         # The trajectory-hold reference is the orbit at START of each run, so this button has no effect here.
         self.pushButton_reset_ref_orbit.setVisible(False)
         self._refresh_metric_plots_for_mode()
@@ -391,6 +403,10 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
     def _unit(self, kind):
         return "um" if kind == "mover" else (getattr(self, "corrs_unit", "") or "")
 
+    def _response_readings(self):
+        box = getattr(self, "response_js_checkbox", None)
+        return "jitter_subtracted" if box is not None and box.isChecked() else "raw"
+
     def _build_model(self, actuators, bpms_selected, use_jitter=False):
         """Combined response matrix for the selected actuators, with the reason each unused actuator is left out."""
         inventory = self._current_inventory()
@@ -399,6 +415,9 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
         if not actuators:
             raise RuntimeError("No actuator selected (or all weights are zero).")
 
+        self.response_readings = self._response_readings()
+        if self.response_readings != "raw":
+            self.log("Response matrix from the jitter-subtracted readings of the trajectory folder")
         notes = {}
         usable = []
         for name in actuators:

@@ -104,6 +104,7 @@ class CombinedSessionRecord:
             "stop_threshold": self.stop_threshold_spinbox.value() if hasattr(self, "stop_threshold_spinbox") else None,
             "remove_coupling": self._checked("remove_coupling_checkbox"),
             "jitter_subtraction": self._checked("subtract_jitter_checkbox"),
+            "response_readings": "jitter_subtracted" if self._checked("response_js_checkbox") else "raw",
             "triangular_correctors": self._checked("triangular_checkbox"),
             "bpm_samples": int(nsamples) if nsamples is not None else None,
             "corrector_writing": self._corrector_writing(unit),
@@ -285,6 +286,8 @@ class CombinedSessionRecord:
                           ("triangular_checkbox", "triangular_correctors")):
             if s.get(key) is not None and getattr(self, name, None) is not None:
                 getattr(self, name).setChecked(bool(s[key]))
+        if s.get("response_readings") and getattr(self, "response_js_checkbox", None) is not None:
+            self.response_js_checkbox.setChecked(s["response_readings"] == "jitter_subtracted")
         if s.get("bpm_samples") and hasattr(self, "nsamples_input"):
             self.nsamples_input.setText(str(int(s["bpm_samples"])))
         notes.append("Weights, rcond, beta, gain, iterations, transmission, limits, orbit metric, stop threshold and options restored.")
