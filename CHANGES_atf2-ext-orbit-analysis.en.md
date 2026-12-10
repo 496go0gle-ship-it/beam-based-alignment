@@ -16,6 +16,7 @@ Japanese version: [CHANGES_atf2-ext-orbit-analysis.ja.md](CHANGES_atf2-ext-orbit
 | `5551edc` | Stop the correction when the orbit metric is at or below a threshold |
 | `ba4d519` | Model response (design response matrix) in the corrector BBA |
 | (this commit) | Combined BBA: up to 1000 solver iterations, and ask before applying a step that did not converge |
+| (2026-12-10) | The response of the BPM mounted on a mover is kept in R |
 
 New file: `BBA_corrector_and_mover_GUI.py`. `BBA_GUI.py` and `BBA_QM_GUI.py` are unchanged.
 
@@ -196,3 +197,8 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
   - When the window is first shown it is made no larger than its screen.
   - The combined BBA's "R from jitter-subtracted readings" is on its own row under "Force triangular matrix" (next to it the text was cut).
 - **Verification:** the minimum window is 1036 x 782 (corrector BBA, QM BBA, combined BBA). The three tabs drawn at 1470 x 837 show START, STOP and the options. The simulated correction (`sim_bba_gui_launcher.py --selftest --misalign`) goes down as before.
+
+## The response of the BPM mounted on a mover is kept in R (2026-12-10, this commit)
+- **Change:** in the mover columns of the combined BBA and the QM BBA, the BPM mounted on the mover (`MQM15FF` on `QM15FF`) keeps its measured response instead of 0. The change itself is in response-matrix (`_compute_qm_response_matrix`, same day). That BPM moves with the quadrupole, so its response is about -1 (measured on 11/19-20: x -0.84, y -0.97).
+- The commented-out `# + T_xx` in `QM_mode_helpers.py` (adding the ideal -1) is removed, with a note that the measured R already holds it.
+- **Checked:** the R of the 11/20 BBA rebuilt with this code differs only at the mounted BPMs of the 24 mover columns. BBA on the RF-Track model (which moves the BPM with the mover since the same day): true orbit rms 66 / 358 -> 8 / 80 um in 3 iterations, 685 / 2470 -> 6 / 14 um in 10 iterations from movers offset by 100 um.

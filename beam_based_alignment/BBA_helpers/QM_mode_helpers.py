@@ -220,10 +220,12 @@ class QM_mode_helpers:
         else:
             self.log("No loaded QM response matrix data")
             return
-        Rxx_raw = np.asarray(response["R_xx"], dtype=float) # + np.asarray(response["T_xx"], dtype=float)
+        # The measured R already holds the response of the BPM on each mover (it moves with the quadrupole,
+        # about -1): response["T_xx"] / ["T_yy"] (the ideal -1) must not be added on top (2026-12-10).
+        Rxx_raw = np.asarray(response["R_xx"], dtype=float)
         Rxy_raw = np.asarray(response["R_xy"], dtype=float)
         Ryx_raw = np.asarray(response["R_yx"], dtype=float)
-        Ryy_raw = np.asarray(response["R_yy"], dtype=float) # + np.asarray(response["T_yy"], dtype=float)
+        Ryy_raw = np.asarray(response["R_yy"], dtype=float)
 
         def _log_matrix_stats(name, mat):
             arr = np.asarray(mat, dtype=float)
