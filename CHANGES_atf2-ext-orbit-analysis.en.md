@@ -202,3 +202,17 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
 - **Change:** in the mover columns of the combined BBA and the QM BBA, the BPM mounted on the mover (`MQM15FF` on `QM15FF`) keeps its measured response instead of 0. The change itself is in response-matrix (`_compute_qm_response_matrix`, same day). That BPM moves with the quadrupole, so its response is about -1 (measured on 11/19-20: x -0.84, y -0.97).
 - The commented-out `# + T_xx` in `QM_mode_helpers.py` (adding the ideal -1) is removed, with a note that the measured R already holds it.
 - **Checked:** the R of the 11/20 BBA rebuilt with this code differs only at the mounted BPMs of the 24 mover columns. BBA on the RF-Track model (which moves the BPM with the mover since the same day): true orbit rms 66 / 358 -> 8 / 80 um in 3 iterations, 685 / 2470 -> 6 / 14 um in 10 iterations from movers offset by 100 um.
+
+## R from the responses at S/N >= 3 only (2026-12-10, the method of 12/11)
+- **Decision (2026-12-10):** on 12/11 the response matrix is built from the pairs accepted by the 1 mm SysID, keeping only the responses at S/N >= 3. If that does not work because the responses below S/N 3 were cut, 0 is put in instead of cutting.
+- **Change:** the combined BBA has "R: only responses with S/N >= [3]" and a sigma-table field (on, 3 by default). New `beam_based_alignment/BBA_helpers/response_snr.py`.
+  - S/N of each element = |dO| / sigma: dO = (O+ - O-) / 2 of the +/- pair of the column's actuator (`DATA_<actuator>[_x|_y]_p/m<iteration>.pkl`, the mean over iterations), sigma = the noise of the row's BPM and plane; the definition of the SysID window. With R from the jitter-subtracted readings, dO comes from those readings too.
+  - Sigma table: when the field is empty, the folder record's `noise_table_file` (if it is on this computer), else the newest `bpm_noise_*.csv` in the folder (for a `_jitter_subtracted` folder also the original one). If none is found it stops with the reason.
+  - Elements below S/N 3 (or without a sigma) are set to 0. In the least-squares correction an element that is not used is the same as 0 (the matrix already goes through `np.nan_to_num` before solving), so "cut" and "put 0" give the same correction. A BPM with no element left is left out like the BPMs no actuator moves, logged as "every response below S/N 3".
+  - The log lists the elements kept per column; `combined_response_snr.csv` (S/N of every element, `*` on the ones cut) is written to the session folder (and to `BBA_combined_check/` by "Save matrix"). The session record has `response_snr_min` and `response_noise_table`, restored with the earlier session's settings.
+- **Checked (RF-Track, system-identification `tests/sim_bba_gui_launcher.py --selftest --misalign --trajectory <1 mm folder>`, 10 iterations from movers offset 100 um rms, true orbit rms x / y 1638 / 5911 um):**
+  - Folder with "keep below the target" on (this version, 71 planes, 71 columns): 17 / 53 um with S/N >= 3, 17 / 44 um with every response.
+  - Folder with it on in the earlier version (62 planes, 57 columns in the BBA: movers with one plane only are not used, as before): 20 / 60 um with S/N >= 3, 35 / 64 um with every response.
+  - Folder with it off (40 planes, ZV2X the only vertical corrector, 26 columns): 309 / 4691 um with S/N >= 3.
+  - Noise-free model R (72 columns): 15 / 37 um.
+  - Not yet tried on the machine.

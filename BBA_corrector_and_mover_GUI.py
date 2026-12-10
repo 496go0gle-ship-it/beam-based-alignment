@@ -37,11 +37,11 @@ from scipy.optimize import lsq_linear
 try:
     from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout,
-                                 QLabel, QMessageBox, QWidget)
+                                 QLabel, QLineEdit, QMessageBox, QPushButton, QWidget)
 except ImportError:
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout,
-                                 QLabel, QMessageBox, QWidget)
+                                 QLabel, QLineEdit, QMessageBox, QPushButton, QWidget)
 
 from BBA_GUI import BpmWeightsDelegate
 from BBA_QM_GUI import MainWindow as QMBBAWindow
@@ -49,6 +49,7 @@ from beam_based_alignment.BBA_helpers.combined_actuators import (data_inventory,
                                                                  ignored_text, match_selection,
                                                                  read_selection_file, selection_report)
 from beam_based_alignment.BBA_helpers.combined_session import CombinedSessionRecord
+from beam_based_alignment.BBA_helpers import response_snr
 from machine_interfaces.Backend.State import State
 
 # Same list as SysID_corrector_and_mover_GUI.py: the final-focus quadrupoles of the ATF2
@@ -228,10 +229,76 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
             parent.insertLayout(index + 1, row)
         else:
             self.triangular_checkbox_layout.addWidget(self.response_js_checkbox)
+        # Keep only the responses at S/N >= a lower value (2026-12-10, for 12/11): S/N = |dO| / sigma of each element
+        self.snr_cut_checkbox = QCheckBox("R: only responses with S/N >=", self)
+        self.snr_cut_checkbox.setChecked(True)
+        self.snr_cut_checkbox.setToolTip(
+            "S/N of each element = |dO| / sigma, dO = (O+ - O-) / 2 of the actuator's +/- pair in the trajectory folder, "
+            "sigma = the BPM noise the SysID used. Elements below the value are not used (set to 0: in the "
+            "least-squares correction an element that is not used is a response of 0). A BPM with nothing left is "
+            "left out. The S/N of every element is written next to the matrix (combined_response_snr.csv).")
+        self.snr_cut_spinbox = QDoubleSpinBox(self)
+        self.snr_cut_spinbox.setDecimals(1)
+        self.snr_cut_spinbox.setRange(0.1, 1000.0)
+        self.snr_cut_spinbox.setSingleStep(0.5)
+        self.snr_cut_spinbox.setValue(3.0)
+        self.snr_noise_input = QLineEdit(self)
+        self.snr_noise_input.setPlaceholderText("sigma table: empty = the one the SysID used (record or bpm_noise_*.csv)")
+        self.snr_noise_button = QPushButton("Browse...", self)
+        self.snr_noise_button.clicked.connect(self._pick_snr_noise_file)
+        self.snr_cut_checkbox.toggled.connect(lambda on: [w.setEnabled(on) for w in (self.snr_cut_spinbox,
+                                                                                     self.snr_noise_input,
+                                                                                     self.snr_noise_button)])
+        snr_row = QHBoxLayout()
+        for widget in (self.snr_cut_checkbox, self.snr_cut_spinbox, self.snr_noise_input, self.snr_noise_button):
+            snr_row.addWidget(widget, 1 if widget is self.snr_noise_input else 0)
+        index = parent.indexOf(self.triangular_checkbox_layout) if parent is not None else -1
+        if index >= 0:
+            parent.insertLayout(index + 2, snr_row)
+        else:
+            self.triangular_checkbox_layout.addLayout(snr_row)
         # The trajectory-hold reference is the orbit at START of each run, so this button has no effect here.
         self.pushButton_reset_ref_orbit.setVisible(False)
         self._refresh_metric_plots_for_mode()
         self._refresh_actuator_labels()
+
+    def _pick_snr_noise_file(self):
+        start = self.snr_noise_input.text().strip() or (self._data_dirs.get("traj") or {}).get("dir") or os.getcwd()
+        path, _ = QFileDialog.getOpenFileName(self, "BPM noise (sigma) table", os.path.expanduser(start), "CSV (*.csv)")
+        if path:
+            self.snr_noise_input.setText(path)
+
+    def _snr_cut(self):
+        box = getattr(self, "snr_cut_checkbox", None)
+        return float(self.snr_cut_spinbox.value()) if box is not None and box.isChecked() else None
+
+    def _cut_below_snr(self, Rx, Ry, columns, bpms, pairs, snr_min):
+        """Rx, Ry with the elements below S/N snr_min set to 0 (response_snr), and what was done."""
+        folder = self._data_dirs["traj"]["dir"]
+        given = os.path.expanduser(self.snr_noise_input.text().strip()) if hasattr(self, "snr_noise_input") else ""
+        noise_file = given or response_snr.find_noise_table(folder)
+        if not noise_file or not os.path.isfile(noise_file):
+            raise RuntimeError(
+                f"'R: only responses with S/N >= {snr_min:g}' needs the BPM noise (sigma) of the SysID, and none was "
+                f"found for\n{folder}\n(no noise_table_file in its sysid_settings.json and no bpm_noise_*.csv in it).\n\n"
+                "Choose the sigma table next to the option (for 11/20: corrector-mover-bba-notes/bpm-noise/"
+                "bpm-1450-1500.csv), or untick the option.")
+        sigma_x, sigma_y = response_snr.read_noise_table(noise_file, getattr(self, "bpm_unit", "mm"))
+        heads = [(kind, name, plane) for kind, name, plane, *_ in columns]
+        tags = [response_snr.column_tag(*head) for head in heads]
+        changes = response_snr.pair_changes(pairs, bpms, tags, self._response_state)
+        snr_x, snr_y, _dx, _dy = response_snr.snr_matrices(heads, bpms, changes, sigma_x, sigma_y)
+        before = (Rx.copy(), Ry.copy())
+        Rx, Ry, keep_x, keep_y = response_snr.keep_above(Rx, Ry, snr_x, snr_y, snr_min)
+        labels = [f"{name}:{plane}" if kind == "mover" else name for kind, name, plane in heads]
+        had = (np.max(np.abs(before[0]), axis=1) > 0) | (np.max(np.abs(before[1]), axis=1) > 0)
+        left = (np.max(np.abs(Rx), axis=1) > 0) | (np.max(np.abs(Ry), axis=1) > 0)
+        info = {"snr_min": snr_min, "noise_file": noise_file, "labels": labels, "snr_x": snr_x, "snr_y": snr_y,
+                "keep_x": keep_x, "keep_y": keep_y, "bpms": list(bpms),
+                "emptied_bpms": [b for b, h, l in zip(bpms, had, left) if h and not l],
+                "lines": response_snr.summary_lines(labels, bpms, before[0], before[1], keep_x, keep_y, snr_min)}
+        columns = [(kind, name, plane, Rx[:, j], Ry[:, j]) for j, (kind, name, plane, *_rest) in enumerate(columns)]
+        return Rx, Ry, columns, info
 
     def _refresh_metric_plots_for_mode(self):
         super()._refresh_metric_plots_for_mode()
@@ -491,6 +558,9 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
             for j, (_kind, _name, plane, *_rest) in enumerate(columns):
                 (Ry if plane == "x" else Rx)[:, j] = 0.0
             columns = [(kind, name, plane, Rx[:, j], Ry[:, j]) for j, (kind, name, plane, *_rest) in enumerate(columns)]
+        snr_cut = None
+        if self._snr_cut() is not None:
+            Rx, Ry, columns, snr_cut = self._cut_below_snr(Rx, Ry, columns, common, pairs, self._snr_cut())
         # A BPM no actuator moves (no beam, saturated or broken reading, e.g. a constant 9.9999 mm)
         # cannot be corrected: it would only add a constant to the objective and the plotted RMS.
         peak = max(float(np.max(np.abs(Rx))), float(np.max(np.abs(Ry))), 0.0)
@@ -534,6 +604,7 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
             "kept": int(np.sum(singular > rcond * singular.max())) if singular.size else 0,
             "actuator_rows": rows, "notes": notes, "bpm_unit": getattr(self, "bpm_unit", "mm"),
             "zero_columns": zero, "dead_bpms": dead_bpms, "limits_set": {"corrector": (max_h, max_v), "mover_um": (range_x, range_y)},
+            "snr_cut": snr_cut,
         }
 
     def _log_model(self, model):
@@ -543,8 +614,21 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
                  f"({n_corr} corrector, {n_mover} mover): {', '.join(model['labels'])}")
         for name, note in model["notes"].items():
             self.log(f"  {name}: {note}")
+        cut = model.get("snr_cut")
+        if cut:
+            self.log(f"Responses kept only at S/N >= {cut['snr_min']:g} (sigma from {cut['noise_file']}):")
+            for line in cut["lines"]:
+                self.log(line)
+        else:
+            self.log("All responses used (the S/N option is off)")
+        emptied = set(cut["emptied_bpms"]) if cut else set()
         if model["dead_bpms"]:
-            self.log(f"  BPMs left out (no actuator moves them: no beam or a constant reading): {', '.join(model['dead_bpms'])}")
+            dead = [b for b in model["dead_bpms"] if b not in emptied]
+            if dead:
+                self.log(f"  BPMs left out (no actuator moves them: no beam or a constant reading): {', '.join(dead)}")
+            gone = [b for b in model["dead_bpms"] if b in emptied]
+            if gone:
+                self.log(f"  BPMs left out (every response below S/N {cut['snr_min']:g}): {', '.join(gone)}")
         flipped = self._flipped_encoders()
         if flipped:
             self.log(f"  Encoder counts opposite to the setpoint: {', '.join(flipped)} (the matrix is per setpoint, as the movers are commanded)")
@@ -571,6 +655,11 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
                 file.write(name + "," + ",".join(f"{v:.9g}" for v in values) + "\n")
         np.savez(base + ".npz", R=matrix, rows=np.array(rows), columns=np.array(model["labels"]), units=np.array(model["units"]),
                  limits=model["limits"], singular_values=model["singular"], bpms=np.array(model["bpms"]))
+        cut = model.get("snr_cut")
+        if cut:  # all the BPMs the cut looked at (also the ones left out afterwards)
+            response_snr.write_snr_csv(os.path.join(folder, "combined_response_snr.csv"), cut["labels"], cut["bpms"],
+                                       cut["snr_x"], cut["snr_y"], cut["keep_x"], cut["keep_y"], cut["snr_min"],
+                                       cut["noise_file"])
         return base + ".csv"
 
     def _display_response_matrix(self):

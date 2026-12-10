@@ -105,6 +105,8 @@ class CombinedSessionRecord:
             "remove_coupling": self._checked("remove_coupling_checkbox"),
             "jitter_subtraction": self._checked("subtract_jitter_checkbox"),
             "response_readings": "jitter_subtracted" if self._checked("response_js_checkbox") else "raw",
+            "response_snr_min": self._snr_cut() if hasattr(self, "_snr_cut") else None,
+            "response_noise_table": (self.snr_noise_input.text().strip() or None) if hasattr(self, "snr_noise_input") else None,
             "triangular_correctors": self._checked("triangular_checkbox"),
             "bpm_samples": int(nsamples) if nsamples is not None else None,
             "corrector_writing": self._corrector_writing(unit),
@@ -288,6 +290,11 @@ class CombinedSessionRecord:
                 getattr(self, name).setChecked(bool(s[key]))
         if s.get("response_readings") and getattr(self, "response_js_checkbox", None) is not None:
             self.response_js_checkbox.setChecked(s["response_readings"] == "jitter_subtracted")
+        if "response_snr_min" in s and getattr(self, "snr_cut_checkbox", None) is not None:
+            self.snr_cut_checkbox.setChecked(s["response_snr_min"] is not None)
+            if s["response_snr_min"] is not None:
+                self.snr_cut_spinbox.setValue(float(s["response_snr_min"]))
+            self.snr_noise_input.setText(s.get("response_noise_table") or "")
         if s.get("bpm_samples") and hasattr(self, "nsamples_input"):
             self.nsamples_input.setText(str(int(s["bpm_samples"])))
         notes.append("Weights, rcond, beta, gain, iterations, transmission, limits, orbit metric, stop threshold and options restored.")

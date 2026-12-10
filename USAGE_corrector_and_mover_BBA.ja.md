@@ -76,6 +76,8 @@ Quadrupole mover QM15FF x '+' excitation: x +0.0 -> +100.0 um (step +100.0 um)
 5. **Check response matrix**（元の「Compute response matrix」ボタン）を押すと確認画面が開きます。
 6. （2026-12-09）R を揺れを差し引いた読みから作るときは、先に Mac か実機の PC で `../venv/bin/python ../system-identification/jitter_subtract_sysid.py <SysID のフォルダ>` を走らせます。できた `<SysID のフォルダ>_jitter_subtracted` を Trajectory data に選び、**R from jitter-subtracted readings** をオンにします。記録の `response_readings` に、どちらで作ったかが残ります。「Subtract jitter」は補正中の軌道の読みに掛ける別のオプションです。
 
+7. （2026-12-10、12/11 から）**R: only responses with S/N >= 3**（既定オン）：R の要素ごとに S/N ＝ \|ΔO\| ÷ σ を計算し（ΔO はその台の ± の組の (O₊ − O₋) ÷ 2、σ はその BPM の雑音）、3 未満の要素を使いません（0 にします。最小二乗の補正では、使わない要素は 0 と同じ）。何も残らない BPM は外れます。σ の表は、右の欄が空なら SysID が使った表（`sysid_settings.json` の `noise_table_file`、無ければフォルダの `bpm_noise_*.csv`）。11/20 のように表の無いフォルダでは、`corrector-mover-bba-notes/bpm-noise/bpm-1450-1500.csv` を選ぶか、オプションを外します。ログに列ごとの残った要素の数、補正のセッションのフォルダ（と「Save matrix」の `BBA_combined_check/`）に全要素の S/N の `combined_response_snr.csv`（切った要素に `*`）が出ます。記録には `response_snr_min`・`response_noise_table`。
+
 ### モデルの R のフォルダ（2026-12-09）
 
 - `../venv/bin/python make_model_response.py --like <SysID のフォルダ>` で、そのフォルダの `machine_status.pkl`・`actuators.txt`・`bpms.txt` から、RF-Track のモデル（twiss `Ext_ATF2/atf2_full_twiss.tfs`）の R を SysID と同じ形のフォルダに作ります。`<出力>/orbit` を Trajectory data に選べば、測った R と同じように使えます。
