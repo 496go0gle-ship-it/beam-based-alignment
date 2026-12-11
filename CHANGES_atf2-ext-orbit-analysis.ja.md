@@ -227,3 +227,7 @@ response-matrix の三角化（`_compute_qm_response_matrix`）を直すまで�
   - オン（BBA の間 0）：六極を戻す前 14.6／20.5 µm、戻した後 51.2／20.5 µm（x の最大 57 → 165 µm）。
   - オフ（六極は入ったまま、R は六極 0 で撮ったもの）：12.0／20.1 µm。
   - 12/10 の BBA のシミュレーション（`tests/sim_bba_gui_launcher.py --selftest`）は、窓の六極の切り替えを通っておらず、六極が入ったままの補正だった。
+
+## 六極の値が読めないときは、何も切らずに止める（2026-12-11）
+- 「FF sextupoles off during BBA」がオンのとき、START で 1 台でも値が無ければ、戻す値が無いので、何も切らず・何も動かさずに止める。`sextupoles.py`（system-identification と同じもの）の `set_and_wait` は NaN を書かない。
+- 補正電磁石の値が読めないときの BBA は前から、START で「Corrector readback differs from its setpoint」で止まる。インターフェースの読みの直し（まとめて 3 秒、読み直し）と NaN を書かない守りは、machine-interfaces の CHANGES の 8。

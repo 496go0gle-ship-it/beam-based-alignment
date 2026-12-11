@@ -1038,6 +1038,10 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
         now = sx.read(self.interface, names)
         setpoints = {n: v[0] for n, v in now.items()}
         self.log(f"Sextupoles at START: {sx.text(setpoints)}")
+        missing = sx.unread(setpoints) + [n for n in names if n not in setpoints]
+        if missing and self._sextupoles_off_wanted():  # 2026-12-11: they could not be set back: switch nothing
+            raise RuntimeError(f"BBA stopped before moving anything: the sextupoles {', '.join(missing)} gave no "
+                               f"value at START, so they could not be set back; nothing switched off")
         self._sextupole_record = {"switched_off": self._sextupoles_off_wanted(), "at_start": setpoints}
         if not self._sextupoles_off_wanted():
             self.log("Sextupoles: left as they are ('FF sextupoles off during BBA' is unticked)")

@@ -224,3 +224,6 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
 - **Unticked:** the sextupoles are not touched (read and recorded only).
 - `beam_based_alignment/BBA_helpers/sextupoles.py` is the same as `system_identification/sextupoles.py` of system-identification.
 - **Checked (simulation, the user's SysID folder of 12/10 21:34, S/N 3, Triangular, movers offset 100 um rms, 10 iterations):** true orbit rms x/y 668/3194 um -> ticked: 14.6/20.5 um before the sextupoles are set back, 51.2/20.5 um after (max x 57 -> 165 um); unticked (sextupoles on, R taken with them off): 12.0/20.1 um. The BBA simulations of 12/10 bypassed the window's sextupole switch, so they corrected with the sextupoles on.
+
+## A sextupole without a value stops BBA before anything is switched (2026-12-11)
+- With "FF sextupoles off during BBA" ticked, a sextupole that gives no value at START stops BBA before anything is switched or moved (there would be nothing to set back); `sextupoles.set_and_wait` never writes NaN. The interface read fix is change 8 of machine-interfaces.
