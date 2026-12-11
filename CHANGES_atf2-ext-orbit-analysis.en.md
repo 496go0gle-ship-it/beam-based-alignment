@@ -216,3 +216,11 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
   - Folder with it off (40 planes, ZV2X the only vertical corrector, 26 columns): 309 / 4691 um with S/N >= 3.
   - Noise-free model R (72 columns): 15 / 37 um.
   - Not yet tried on the machine.
+
+## FF sextupoles on or off during BBA (2026-12-11)
+- **Instruction (2026-12-11):** make the sextupoles selectable on/off for BBA.
+- New option "FF sextupoles off during BBA (set back when BBA ends)" under the S/N row; default ticked (off during BBA, as before). Recorded as `sextupoles_off` in `combined_bba_settings.json` and restored with the session settings.
+- **Ticked:** at START the 9 sextupoles are read and written to the run record (`used` -> `sextupoles`), set to 0 and waited for (all within 0.01 A, up to 60 s; otherwise BBA stops before anything moves). When BBA ends (finished, STOP, error) they are set back to the values read and waited for; if not reached the values are shown. Before, the values were kept in memory only and each magnet waited 1 s.
+- **Unticked:** the sextupoles are not touched (read and recorded only).
+- `beam_based_alignment/BBA_helpers/sextupoles.py` is the same as `system_identification/sextupoles.py` of system-identification.
+- **Checked (simulation, the user's SysID folder of 12/10 21:34, S/N 3, Triangular, movers offset 100 um rms, 10 iterations):** true orbit rms x/y 668/3194 um -> ticked: 14.6/20.5 um before the sextupoles are set back, 51.2/20.5 um after (max x 57 -> 165 um); unticked (sextupoles on, R taken with them off): 12.0/20.1 um. The BBA simulations of 12/10 bypassed the window's sextupole switch, so they corrected with the sextupoles on.

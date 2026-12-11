@@ -216,3 +216,14 @@ response-matrix の三角化（`_compute_qm_response_matrix`）を直すまで�
   - 「上限で残す」オフのフォルダ（40 面、y の補正電磁石は ZV2X だけ、BBA では 26 列）：S/N 3 以上で 309／4691 µm。
   - 模型の雑音の無い R（72 列）：15／37 µm。
   - 実機ではまだ試していません。
+
+## FF の六極を BBA の間 0 にするかを選べるようにした（2026-12-11）
+- **本人の指示（2026-12-11）：** 「BBA の時は六極の on off を選べるようにする」。
+- 窓に「FF sextupoles off during BBA (set back when BBA ends)」を足した（S/N の行の下）。既定はオン（前と同じく、BBA の間は 0）。設定は `combined_bba_settings.json` の `sextupoles_off` に残り、「Restore desired session's settings」で戻る。
+- **オン：** START で 9 台を読み、記録（`used` → `sextupoles`：at_start、before、restored_at）に書いてから 0 にし、読み戻しが 0.01 A 以内になるまで最大 60 秒待つ。届かなければ何も動かさずに止める。BBA が終わったら（最後まで・STOP・エラー）読んだ値に戻して待ち、戻らなければ戻す値を出す。前は、戻す値をメモリだけに持ち、1 台 1 秒しか待たなかった。
+- **オフ：** 六極に触らない（読んで記録するだけ）。
+- 処理は `beam_based_alignment/BBA_helpers/sextupoles.py`（system-identification の `system_identification/sextupoles.py` と同じもの）。
+- **確かめ（シミュレーション、本人の 12/10 21:34 の SysID のフォルダ、S/N 3、Triangular オン、ムーバーを 100 µm rms ずらして 10 回）：** 真の軌道の rms x／y 668／3194 µm →
+  - オン（BBA の間 0）：六極を戻す前 14.6／20.5 µm、戻した後 51.2／20.5 µm（x の最大 57 → 165 µm）。
+  - オフ（六極は入ったまま、R は六極 0 で撮ったもの）：12.0／20.1 µm。
+  - 12/10 の BBA のシミュレーション（`tests/sim_bba_gui_launcher.py --selftest`）は、窓の六極の切り替えを通っておらず、六極が入ったままの補正だった。

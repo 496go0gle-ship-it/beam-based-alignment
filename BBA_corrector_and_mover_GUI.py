@@ -50,6 +50,7 @@ from beam_based_alignment.BBA_helpers.combined_actuators import (data_inventory,
                                                                  read_selection_file, selection_report)
 from beam_based_alignment.BBA_helpers.combined_session import CombinedSessionRecord
 from beam_based_alignment.BBA_helpers import response_snr
+from beam_based_alignment.BBA_helpers import sextupoles as sx
 from machine_interfaces.Backend.State import State
 
 # Same list as SysID_corrector_and_mover_GUI.py: the final-focus quadrupoles of the ATF2
@@ -257,6 +258,23 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
             parent.insertLayout(index + 2, snr_row)
         else:
             self.triangular_checkbox_layout.addLayout(snr_row)
+        # FF sextupoles on or off during the correction (2026-12-11; before: always off). SysID measures R with them off.
+        self.sextupoles_off_checkbox = QCheckBox("FF sextupoles off during BBA (set back when BBA ends)", self)
+        self.sextupoles_off_checkbox.setChecked(True)
+        self.sextupoles_off_checkbox.setToolTip(
+            "On: at START the sextupoles are read, written to the run record, set to 0 and waited for (up to "
+            f"{sx.WAIT_S:g} s, BBA stops if they do not read 0); when BBA ends (finished, STOP or error) they are set "
+            "back to the values read at START and waited for. SysID measures R with the sextupoles off, so this is "
+            "the same machine as R.\nOff: the sextupoles are not touched (only read and recorded); the orbit through "
+            "them adds responses R does not have.")
+        sext_row = QHBoxLayout()
+        sext_row.addWidget(self.sextupoles_off_checkbox)
+        sext_row.addStretch(1)
+        index = parent.indexOf(self.triangular_checkbox_layout) if parent is not None else -1
+        if index >= 0:
+            parent.insertLayout(index + 3, sext_row)
+        else:
+            self.triangular_checkbox_layout.addLayout(sext_row)
         # The trajectory-hold reference is the orbit at START of each run, so this button has no effect here.
         self.pushButton_reset_ref_orbit.setVisible(False)
         self._refresh_metric_plots_for_mode()
@@ -980,11 +998,12 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
                 "readback_wait_s": CORRECTOR_SETTLE_S, "mover_tolerance_um": MOVER_TOLERANCE_UM}
 
     def _start_correction(self, preview=False):
-        self.interface.switch_off_sextupoles()
         status, reason = "error", ""
+        self._sextupoles_to_restore = None
         try:
             self._run_end_reason = ""
             self._begin_run_record()
+            self._switch_off_sextupoles_checked()
             self._start_combined_correction()
             status = "stopped" if self._cancel else "finished"
             reason = self._run_end_reason or ("STOP pressed" if self._cancel else "")
@@ -994,11 +1013,71 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
             self.log(f"Correction error: {exc}")
             print_exception(exc)
         finally:
+            self._set_back_sextupoles()
             self._end_run_record(status, reason)
-            self.interface.reset_sextupoles()
             self._running = False
             self.beam_change_group.setEnabled(True)
             self.setWindowTitle(f"BBA Correctors + QM - {self.interface.get_name()}")
+
+    # --- FF sextupoles (2026-12-11) ----------------------------------------------------------
+    def _sextupoles_off_wanted(self):
+        box = getattr(self, "sextupoles_off_checkbox", None)
+        return True if box is None else bool(box.isChecked())
+
+    def _wait_events(self, seconds):
+        QApplication.processEvents()
+        time.sleep(seconds)
+
+    def _switch_off_sextupoles_checked(self):
+        """START: read and record the sextupoles; with the option on, set them to 0 and wait (BBA stops if they do
+        not get there; the finally of _start_correction sets them back)."""
+        names = sx.names_of(self.interface)
+        if not names:
+            self.log("Sextupoles: this interface has none")
+            return
+        now = sx.read(self.interface, names)
+        setpoints = {n: v[0] for n, v in now.items()}
+        self.log(f"Sextupoles at START: {sx.text(setpoints)}")
+        self._sextupole_record = {"switched_off": self._sextupoles_off_wanted(), "at_start": setpoints}
+        if not self._sextupoles_off_wanted():
+            self.log("Sextupoles: left as they are ('FF sextupoles off during BBA' is unticked)")
+            self._update_run_record(sextupoles=dict(self._sextupole_record))
+            return
+        if sx.all_zero(setpoints.values()):
+            self.log("WARNING: every sextupole is already 0 at START: nothing to set back when BBA ends")
+        self._sextupoles_to_restore = dict(setpoints)
+        self._sextupole_record.update(before=dict(setpoints), restored_at=None)
+        self._update_run_record(sextupoles=dict(self._sextupole_record))
+        ok, _now, waited, off = sx.set_and_wait(self.interface, {n: 0.0 for n in names}, sleep=self._wait_events)
+        if not ok:
+            raise RuntimeError(f"BBA stopped before moving anything: the sextupoles did not read 0 within "
+                               f"{sx.WAIT_S:g} s ({sx.off_text({n: 0.0 for n in names}, off)}). They are set back.")
+        self.log(f"Sextupoles switched off (all within {sx.TOLERANCE:g} of 0 after {waited:.1f} s)")
+
+    def _set_back_sextupoles(self):
+        """BBA ended: the sextupoles back to the values read at START, waited for; a message when not reached."""
+        targets = getattr(self, "_sextupoles_to_restore", None)
+        self._sextupoles_to_restore = None
+        if not targets:
+            return
+        try:
+            ok, _now, waited, off = sx.set_and_wait(self.interface, targets, sleep=self._wait_events)
+            problem = "" if ok else sx.off_text(targets, off)
+        except Exception as exc:
+            ok, waited, problem = False, 0.0, str(exc)
+        record = getattr(self, "_sextupole_record", None) or {}
+        if ok:
+            self.log(f"Sextupoles set back (all within {sx.TOLERANCE:g} after {waited:.1f} s): {sx.text(targets)}")
+            record["restored_at"] = datetime.now().isoformat(timespec="seconds")
+            self._update_run_record(sextupoles=dict(record))
+            return
+        self.log(f"WARNING: the sextupoles were not confirmed back at their values: {problem}")
+        record["not_set_back"] = problem
+        self._update_run_record(sextupoles=dict(record))
+        QMessageBox.warning(self, "Sextupoles",
+                            f"The FF sextupoles were not confirmed back at the values they had at START "
+                            f"({sx.WAIT_S:g} s):\n{problem}\n\nSet them by hand to:\n{sx.text(targets)}\n\n"
+                            "(The values are also in combined_bba_settings.json of the session folder, under 'used' / 'sextupoles'.)")
 
     def _target_reached(self, it, dx, dy):
         """True when the stop threshold is on and the orbit metric (x and y together) is at or below it."""

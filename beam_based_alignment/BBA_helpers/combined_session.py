@@ -108,6 +108,7 @@ class CombinedSessionRecord:
             "response_snr_min": self._snr_cut() if hasattr(self, "_snr_cut") else None,
             "response_noise_table": (self.snr_noise_input.text().strip() or None) if hasattr(self, "snr_noise_input") else None,
             "triangular_correctors": self._checked("triangular_checkbox"),
+            "sextupoles_off": self._checked("sextupoles_off_checkbox"),
             "bpm_samples": int(nsamples) if nsamples is not None else None,
             "corrector_writing": self._corrector_writing(unit),
             "code": code_versions(),
@@ -285,7 +286,7 @@ class CombinedSessionRecord:
             if index >= 0:
                 self.metric_combo.setCurrentIndex(index)
         for name, key in (("remove_coupling_checkbox", "remove_coupling"), ("subtract_jitter_checkbox", "jitter_subtraction"),
-                          ("triangular_checkbox", "triangular_correctors")):
+                          ("triangular_checkbox", "triangular_correctors"), ("sextupoles_off_checkbox", "sextupoles_off")):
             if s.get(key) is not None and getattr(self, name, None) is not None:
                 getattr(self, name).setChecked(bool(s[key]))
         if s.get("response_readings") and getattr(self, "response_js_checkbox", None) is not None:
