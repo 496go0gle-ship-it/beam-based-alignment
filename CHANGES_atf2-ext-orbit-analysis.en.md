@@ -227,3 +227,6 @@ Found with the 2026-11-19 16:54 machine SysID (20 correctors, 21 movers); detail
 
 ## A sextupole without a value stops BBA before anything is switched (2026-12-11)
 - With "FF sextupoles off during BBA" ticked, a sextupole that gives no value at START stops BBA before anything is switched or moved (there would be nothing to set back); `sextupoles.set_and_wait` never writes NaN. The interface read fix is change 8 of machine-interfaces.
+
+## Sextupoles at 0 or with their supplies off no longer stop BBA (2026-12-11 evening)
+- With "FF sextupoles off during BBA" ticked, only the sextupoles whose setpoint is not 0 are set to 0 and set back at the end; one already at 0, with its supply off, or without a value is left alone, and nothing stops BBA (a readback that does not reach 0 is a warning). Setting back waits for the readbacks of START. The stop on an unread value (added at noon) is removed. Code: `sextupoles.switch_off` / `set_back`, the same as system-identification.

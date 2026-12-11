@@ -262,9 +262,10 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
         self.sextupoles_off_checkbox = QCheckBox("FF sextupoles off during BBA (set back when BBA ends)", self)
         self.sextupoles_off_checkbox.setChecked(True)
         self.sextupoles_off_checkbox.setToolTip(
-            "On: at START the sextupoles are read, written to the run record, set to 0 and waited for (up to "
-            f"{sx.WAIT_S:g} s, BBA stops if they do not read 0); when BBA ends (finished, STOP or error) they are set "
-            "back to the values read at START and waited for. SysID measures R with the sextupoles off, so this is "
+            "On: at START the sextupoles are read and written to the run record; those whose setpoint is not 0 are set "
+            f"to 0 and their readbacks waited for (up to {sx.WAIT_S:g} s; not reached is a warning, BBA goes on). A "
+            "sextupole already at 0, with its supply off, or without a value is left as it is. When BBA ends "
+            "(finished, STOP or error) the switched ones are set back to their setpoints of START. SysID measures R with the sextupoles off, so this is "
             "the same machine as R.\nOff: the sextupoles are not touched (only read and recorded); the orbit through "
             "them adds responses R does not have.")
         sext_row = QHBoxLayout()
@@ -1029,49 +1030,45 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
         time.sleep(seconds)
 
     def _switch_off_sextupoles_checked(self):
-        """START: read and record the sextupoles; with the option on, set them to 0 and wait (BBA stops if they do
-        not get there; the finally of _start_correction sets them back)."""
+        """START: read and record the sextupoles; with the option on, set to 0 those whose setpoint is not 0 (the
+        finally of _start_correction sets them back). A sextupole at 0, with its supply off, or without a value is
+        left as it is, and nothing here stops BBA (2026-12-11)."""
         names = sx.names_of(self.interface)
         if not names:
             self.log("Sextupoles: this interface has none")
             return
-        now = sx.read(self.interface, names)
-        setpoints = {n: v[0] for n, v in now.items()}
-        self.log(f"Sextupoles at START: {sx.text(setpoints)}")
-        missing = sx.unread(setpoints) + [n for n in names if n not in setpoints]
-        if missing and self._sextupoles_off_wanted():  # 2026-12-11: they could not be set back: switch nothing
-            raise RuntimeError(f"BBA stopped before moving anything: the sextupoles {', '.join(missing)} gave no "
-                               f"value at START, so they could not be set back; nothing switched off")
-        self._sextupole_record = {"switched_off": self._sextupoles_off_wanted(), "at_start": setpoints}
         if not self._sextupoles_off_wanted():
-            self.log("Sextupoles: left as they are ('FF sextupoles off during BBA' is unticked)")
+            now = sx.read(self.interface, names)
+            self.log(f"Sextupoles at START (setpoint/readback): {sx.text(now)}; left as they are "
+                     f"('FF sextupoles off during BBA' is unticked)")
+            self._sextupole_record = {"switched_off": False, "read_at_start": {n: list(v) for n, v in now.items()}}
             self._update_run_record(sextupoles=dict(self._sextupole_record))
             return
-        if sx.all_zero(setpoints.values()):
-            self.log("WARNING: every sextupole is already 0 at START: nothing to set back when BBA ends")
-        self._sextupoles_to_restore = dict(setpoints)
-        self._sextupole_record.update(before=dict(setpoints), restored_at=None)
+        try:
+            switched, info = sx.switch_off(self.interface, names, sleep=self._wait_events, log=self.log)
+        except Exception as exc:  # reading failed before anything was written: go on without switching
+            self.log(f"WARNING: the sextupoles could not be read ({exc}); left as they are")
+            switched, info = {}, {"error": str(exc)}
+        self._sextupoles_to_restore = switched or None
+        self._sextupole_record = dict(info, switched_off=True)
         self._update_run_record(sextupoles=dict(self._sextupole_record))
-        ok, _now, waited, off = sx.set_and_wait(self.interface, {n: 0.0 for n in names}, sleep=self._wait_events)
-        if not ok:
-            raise RuntimeError(f"BBA stopped before moving anything: the sextupoles did not read 0 within "
-                               f"{sx.WAIT_S:g} s ({sx.off_text({n: 0.0 for n in names}, off)}). They are set back.")
-        self.log(f"Sextupoles switched off (all within {sx.TOLERANCE:g} of 0 after {waited:.1f} s)")
 
     def _set_back_sextupoles(self):
-        """BBA ended: the sextupoles back to the values read at START, waited for; a message when not reached."""
-        targets = getattr(self, "_sextupoles_to_restore", None)
+        """BBA ended: the sextupoles switched off at START back to their setpoints, waiting for their readbacks of
+        START; a message when not reached."""
+        switched = getattr(self, "_sextupoles_to_restore", None)
         self._sextupoles_to_restore = None
-        if not targets:
+        if not switched:
             return
+        targets = {n: v[0] for n, v in switched.items()}
         try:
-            ok, _now, waited, off = sx.set_and_wait(self.interface, targets, sleep=self._wait_events)
-            problem = "" if ok else sx.off_text(targets, off)
+            ok, waited, problem = sx.set_back(self.interface, switched, sleep=self._wait_events)
         except Exception as exc:
             ok, waited, problem = False, 0.0, str(exc)
         record = getattr(self, "_sextupole_record", None) or {}
         if ok:
-            self.log(f"Sextupoles set back (all within {sx.TOLERANCE:g} after {waited:.1f} s): {sx.text(targets)}")
+            self.log(f"Sextupoles set back (readbacks as at START, within {sx.TOLERANCE:g}, after {waited:.1f} s): "
+                     f"{sx.text(targets)}")
             record["restored_at"] = datetime.now().isoformat(timespec="seconds")
             self._update_run_record(sextupoles=dict(record))
             return
@@ -1079,9 +1076,9 @@ class MainWindow(CombinedSessionRecord, QMBBAWindow):
         record["not_set_back"] = problem
         self._update_run_record(sextupoles=dict(record))
         QMessageBox.warning(self, "Sextupoles",
-                            f"The FF sextupoles were not confirmed back at the values they had at START "
-                            f"({sx.WAIT_S:g} s):\n{problem}\n\nSet them by hand to:\n{sx.text(targets)}\n\n"
-                            "(The values are also in combined_bba_settings.json of the session folder, under 'used' / 'sextupoles'.)")
+                            f"The FF sextupoles switched off for BBA were not confirmed back ({sx.WAIT_S:g} s):\n"
+                            f"{problem}\n\nTheir setpoints at START:\n{sx.text(targets)}\n\n"
+                            "(Also in combined_bba_settings.json of the session folder, under 'used' / 'sextupoles'.)")
 
     def _target_reached(self, it, dx, dy):
         """True when the stop threshold is on and the orbit metric (x and y together) is at or below it."""

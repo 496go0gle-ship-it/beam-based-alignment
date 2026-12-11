@@ -231,3 +231,8 @@ response-matrix の三角化（`_compute_qm_response_matrix`）を直すまで�
 ## 六極の値が読めないときは、何も切らずに止める（2026-12-11）
 - 「FF sextupoles off during BBA」がオンのとき、START で 1 台でも値が無ければ、戻す値が無いので、何も切らず・何も動かさずに止める。`sextupoles.py`（system-identification と同じもの）の `set_and_wait` は NaN を書かない。
 - 補正電磁石の値が読めないときの BBA は前から、START で「Corrector readback differs from its setpoint」で止まる。インターフェースの読みの直し（まとめて 3 秒、読み直し）と NaN を書かない守りは、machine-interfaces の CHANGES の 8。
+
+## 六極が 0 や電源オフでも止まらないようにした（2026-12-11 夕）
+- **本人の指示（2026-12-11）：** 「0 やそもそも電源 off の時があるので、そのような場合には止まらないようにしてほしい」（実機の SysID が六極で止まった。パネルの file と set は 0）。
+- 「FF sextupoles off during BBA」がオンのとき、設定値が 0 でない台だけを 0 にして、終わりに戻す。設定値がもう 0 の台、電源オフの台、値が読めない台には触らず、止めない。読み戻しが 0 にならなくても WARNING を出して続ける。戻すときは、読み戻しが START の値に戻るのを待つ。昼に足した「値が読めなければ止める」は外した。
+- 処理は `sextupoles.switch_off` / `set_back`（system-identification と同じもの）。
